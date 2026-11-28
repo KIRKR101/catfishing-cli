@@ -4,21 +4,30 @@
   "description": "Play catfishing, the daily Wikipedia guessing game, in your terminal.",
   "type": "module",
   "bin": {
-    "catfishing": "./bin/catfishing.js"
+    "catfishing": "./dist/bin/catfishing.js"
   },
   "files": [
-    "bin/",
-    "src/",
+    "dist/bin/",
+    "dist/src/",
     "README.md",
     "LICENSE"
   ],
-  "exports": "./src/cli.js",
+  "exports": {
+    ".": {
+      "types": "./dist/src/cli.d.ts",
+      "import": "./dist/src/cli.js"
+    }
+  },
+  "types": "./dist/src/cli.d.ts",
   "scripts": {
-    "start": "node bin/catfishing.js",
-    "test": "node --test"
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "start": "node dist/bin/catfishing.js",
+    "test": "npm run build && node --test dist/test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "keywords": [
     "catfishing",
@@ -27,5 +36,9 @@
     "cli",
     "terminal"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { RESULT } from '../src/game.js';
 import {
   completedGames,
   configDir,
@@ -15,6 +16,7 @@ import {
   removeGame,
   saveStore,
   storePath,
+  type GameRecord,
 } from '../src/storage.js';
 
 const previousHome = process.env.CATFISHING_HOME;
@@ -39,11 +41,11 @@ test('a missing store starts empty', () => {
 
 test('games round-trip through the store', () => {
   const store = loadStore();
-  const game = {
+  const game: GameRecord = {
     day: 865,
     date: '2026-11-05',
     total: 10,
-    answers: [{ result: 'correct', title: 'Gonzo (Muppet)' }],
+    answers: [{ result: RESULT.CORRECT, title: 'Gonzo (Muppet)' }],
     completed: true,
     corrects: 1,
     closes: 0,

@@ -4,9 +4,88 @@ export const RESULT = {
   INCORRECT: 'incorrect',
   SKIPPED: 'skipped',
   NOT_SHOWN: 'notShown',
-};
+} as const;
+
+export type Result = (typeof RESULT)[keyof typeof RESULT];
 
 export const MAX_SCORE = 10;
+
+export interface Answer {
+  result: Result;
+  guess?: string;
+  matchedName?: string;
+  dym?: boolean;
+  title?: string;
+  correctRate?: number;
+  closeRate?: number;
+}
+
+export interface RawArticle {
+  title?: string;
+  categories?: string[];
+  names?: string[];
+  namesVeto?: string[];
+  suggestedBy?: string | null;
+  hidden?: boolean;
+}
+
+export interface Article {
+  title: string;
+  titleFormatted: string;
+  titleNormalised: string;
+  categories: string[];
+  names: string[];
+  namesMap: Map<string, string>;
+  namesVeto: string[];
+  namesVetoNormalised: Set<string>;
+  suggestedBy: string | null;
+  hidden: boolean;
+}
+
+export interface Totals {
+  corrects: number;
+  closes: number;
+  score: number;
+}
+
+export interface FuzzyMatch {
+  match: boolean;
+  distance: number;
+  maxDistance: number;
+}
+
+export interface CorrectCheck {
+  kind: 'correct';
+  guess: string;
+  guessNormalised: string;
+  matchedName: string;
+}
+
+export interface DymCheck {
+  kind: 'dym';
+  guess: string;
+  guessNormalised: string;
+  matchedName: string;
+  distance: number;
+}
+
+export interface IncorrectCheck {
+  kind: 'incorrect';
+  guess: string;
+  guessNormalised: string;
+}
+
+export type GuessCheck = CorrectCheck | DymCheck | IncorrectCheck;
+
+export interface CategoryGroup {
+  prefix: string;
+  members: string[];
+}
+
+export interface GroupedCategories {
+  groups: CategoryGroup[];
+  rest: string[];
+}
 
 const ZERO_WIDTH = /[\u200B\u200C\u200D\uFEFF]/g;
 const NUMBER_ROMAN = /\d+|\b[ivx]+(?=$| of | and )/g;
@@ -21,7 +100,7 @@ const CONNECTIVES = new Set([
 ]);
 
 /** Trim invisible characters and duplicate whitespace, preserving case. */
-export function cleanGuess(value) {
+export function cleanGuess(value: string | null | undefined): string {
   if (!value) return '';
   return String(value)
     .replace(ZERO_WIDTH, '')
@@ -33,7 +112,7 @@ export function cleanGuess(value) {
  * The answer normalisation used by catfishing:
  * drop bracketed text, accents, punctuation, case and leading articles.
  */
-export function normalise(value) {
+export function normalise(value: string): string {
   const clean = cleanGuess(value);
   if (!clean) return '';
   return clean
@@ -49,16 +128,16 @@ export function normalise(value) {
 }
 
 /** Split a Wikipedia title like "Gonzo (Muppet)" into its main part and note. */
-export function splitTitle(title) {
+export function splitTitle(title: string | null | undefined): { main: string; note: string | null } {
   if (!title) return { main: '', note: null };
   const match = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(title);
   if (!match) return { main: title, note: null };
   return { main: match[1], note: match[2] };
 }
 
-export function buildArticle(raw) {
+export function buildArticle(raw: RawArticle): Article {
   const names = Array.isArray(raw?.names) ? raw.names.filter(Boolean) : [];
-  const namesMap = new Map();
+  const namesMap = new Map<string, string>();
   for (const name of names) {
     const key = normalise(name);
     if (key) namesMap.set(key, name);
@@ -87,7 +166,7 @@ export function buildArticle(raw) {
 }
 
 /** Optimal string alignment distance, i.e. Levenshtein plus adjacent swaps. */
-export function damerauLevenshtein(a, b) {
+export function damerauLevenshtein(a: string, b: string): number {
   if (a === b) return 0;
   if (!a.length) return b.length;
   if (!b.length) return a.length;
@@ -95,7 +174,7 @@ export function damerauLevenshtein(a, b) {
   const rows = a.length + 1;
   const cols = b.length + 1;
   const matrix = Array.from({ length: rows }, (_, row) => {
-    const values = new Array(cols).fill(0);
+    const values = new Array<number>(cols).fill(0);
     values[0] = row;
     return values;
   });
@@ -124,7 +203,7 @@ export function damerauLevenshtein(a, b) {
 }
 
 /** Longer answers are allowed more typo corrections. */
-export function maxEdits(a, b) {
+export function maxEdits(a: string, b: string): number {
   const longest = Math.max(a.length, b.length);
   for (const { minLength, maxDistance } of DISTANCE_TABLE) {
     if (longest >= minLength) return maxDistance;
@@ -132,11 +211,11 @@ export function maxEdits(a, b) {
   return 0;
 }
 
-function numericTokens(text) {
+function numericTokens(text: string): string[] {
   return text.match(NUMBER_ROMAN) ?? [];
 }
 
-export function fuzzyMatch(guessNormalised, targetNormalised) {
+export function fuzzyMatch(guessNormalised: string, targetNormalised: string): FuzzyMatch {
   const allowance = maxEdits(guessNormalised, targetNormalised);
   if (
     allowance === 0 ||
@@ -160,7 +239,7 @@ export function fuzzyMatch(guessNormalised, targetNormalised) {
   return { match: distance <= allowance, distance, maxDistance: allowance };
 }
 
-export function checkGuess(rawGuess, article) {
+export function checkGuess(rawGuess: string, article: Article): GuessCheck {
   if (!article?.namesMap?.size) {
     throw new Error('Cannot check a guess without an article and its names.');
   }
@@ -194,7 +273,7 @@ export function checkGuess(rawGuess, article) {
     };
   }
 
-  let best = null;
+  let best: { distance: number; matchedName: string } | null = null;
   for (const [nameNormalised, displayName] of article.namesMap) {
     const result = fuzzyMatch(guessNormalised, nameNormalised);
     if (result.match && (best === null || result.distance < best.distance)) {
@@ -215,7 +294,7 @@ export function checkGuess(rawGuess, article) {
   return { kind: 'incorrect', guess, guessNormalised };
 }
 
-export function scoreFor(corrects, closes) {
+export function scoreFor(corrects: number, closes: number): number {
   const safeCorrects = Math.max(0, Math.min(MAX_SCORE, Number(corrects) || 0));
   const safeCloses = Math.max(
     0,
@@ -224,7 +303,7 @@ export function scoreFor(corrects, closes) {
   return Math.round((safeCorrects + safeCloses * 0.5 + Number.EPSILON) * 100) / 100;
 }
 
-export function tally(answers = []) {
+export function tally(answers: readonly Answer[] = []): Totals {
   let corrects = 0;
   let closes = 0;
   for (const answer of answers) {
@@ -234,8 +313,8 @@ export function tally(answers = []) {
   return { corrects, closes, score: scoreFor(corrects, closes) };
 }
 
-export function formatScore(score) {
-  if (!Number.isFinite(score)) return '–';
+export function formatScore(score: number | null | undefined): string {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return '–';
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
 
@@ -243,10 +322,13 @@ export function formatScore(score) {
  * Group repetitive categories so long lists stay readable.
  * Every category is still shown; grouping is purely visual.
  */
-export function groupCategories(categories, { minGroup = 3 } = {}) {
+export function groupCategories(
+  categories: readonly string[] | null | undefined,
+  { minGroup = 3 }: { minGroup?: number } = {},
+): GroupedCategories {
   const list = Array.isArray(categories) ? [...categories] : [];
   const order = new Map(list.map((category, index) => [category, index]));
-  const candidates = [];
+  const candidates: { prefix: string; size: number; category: string }[] = [];
 
   for (const category of list) {
     const words = category.split(/\s+/);
@@ -261,20 +343,22 @@ export function groupCategories(categories, { minGroup = 3 } = {}) {
     }
   }
 
-  const byPrefix = new Map();
+  const byPrefix = new Map<string, { prefix: string; size: number; members: Set<string> }>();
   for (const candidate of candidates) {
-    if (!byPrefix.has(candidate.prefix)) {
-      byPrefix.set(candidate.prefix, {
+    let group = byPrefix.get(candidate.prefix);
+    if (!group) {
+      group = {
         prefix: candidate.prefix,
         size: candidate.size,
         members: new Set(),
-      });
+      };
+      byPrefix.set(candidate.prefix, group);
     }
-    byPrefix.get(candidate.prefix).members.add(candidate.category);
+    group.members.add(candidate.category);
   }
 
-  const groups = [];
-  const assigned = new Set();
+  const groups: CategoryGroup[] = [];
+  const assigned = new Set<string>();
   const ranked = [...byPrefix.values()]
     .filter((group) => group.members.size >= minGroup)
     .sort(
@@ -287,12 +371,12 @@ export function groupCategories(categories, { minGroup = 3 } = {}) {
   for (const group of ranked) {
     const members = [...group.members].filter((member) => !assigned.has(member));
     if (members.length < minGroup) continue;
-    members.sort((a, b) => order.get(a) - order.get(b));
+    members.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
     for (const member of members) assigned.add(member);
     groups.push({ prefix: group.prefix, members });
   }
 
-  groups.sort((a, b) => order.get(a.members[0]) - order.get(b.members[0]));
+  groups.sort((a, b) => (order.get(a.members[0]) ?? 0) - (order.get(b.members[0]) ?? 0));
   const rest = list.filter((category) => !assigned.has(category));
   return { groups, rest };
 }

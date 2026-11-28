@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { fetchGame, GameError } from './api.js';
+import {
+  fetchGame,
+  GameError,
+  type GameStats,
+  type QuestionStats,
+} from './api.js';
 import {
   MIN_DAY,
   dayFromIso,
@@ -9,7 +14,7 @@ import {
   isoDateForDay,
   todayDay,
 } from './day.js';
-import { RESULT, checkGuess, tally } from './game.js';
+import { RESULT, checkGuess, tally, type Answer, type Article } from './game.js';
 import { PromptAbort, Prompter } from './input.js';
 import { shareText } from './share.js';
 import {
@@ -18,6 +23,8 @@ import {
   loadStore,
   putGame,
   storePath,
+  type GameRecord,
+  type Store,
 } from './storage.js';
 import {
   computeStats,
@@ -31,7 +38,18 @@ import {
 } from './ui.js';
 import * as views from './views.js';
 
-const COMMANDS = new Set([
+export type Command =
+  | 'play'
+  | 'today'
+  | 'archive'
+  | 'stats'
+  | 'result'
+  | 'results'
+  | 'share'
+  | 'help'
+  | 'version';
+
+const COMMANDS = new Set<Command>([
   'play',
   'today',
   'archive',
@@ -43,30 +61,53 @@ const COMMANDS = new Set([
   'version',
 ]);
 
-const VERSION = readVersion();
-
-function readVersion() {
-  try {
-    const packageFile = fileURLToPath(new URL('../package.json', import.meta.url));
-    return JSON.parse(fs.readFileSync(packageFile, 'utf8')).version;
-  } catch {
-    return '1.0.0';
-  }
+export interface Options {
+  command: Command | null;
+  day: number | null;
+  date: string | null;
+  replay: boolean;
+  force: boolean;
+  flat: boolean;
+  json: boolean;
+  all: boolean;
+  limit: number;
+  help: boolean;
+  version: boolean;
 }
 
-function print(lines) {
-  const safeLines = Array.isArray(lines) ? lines : [String(lines)];
+const VERSION = readVersion();
+
+function readVersion(): string {
+  const candidates = [
+    new URL('../../package.json', import.meta.url),
+    new URL('../package.json', import.meta.url),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const data = JSON.parse(fs.readFileSync(fileURLToPath(candidate), 'utf8')) as {
+        version?: unknown;
+      };
+      if (typeof data.version === 'string') return data.version;
+    } catch {
+      // Try the next candidate location.
+    }
+  }
+  return '1.0.0';
+}
+
+function print(lines: string | readonly string[]): void {
+  const safeLines: readonly string[] = typeof lines === 'string' ? [lines] : lines;
   const flat = safeLines.flatMap((line) => String(line).split('\n'));
   process.stdout.write(`${indentLines(flat, 2).join('\n')}\n`);
 }
 
-function printJson(value) {
+function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv: readonly string[]): Options {
   const args = argv.slice(2);
-  const options = {
+  const options: Options = {
     command: null,
     day: null,
     date: null,
@@ -79,9 +120,9 @@ function parseArgs(argv) {
     help: false,
     version: false,
   };
-  const positional = [];
+  const positional: string[] = [];
 
-  const takeValue = (index, flag) => {
+  const takeValue = (index: number, flag: string): string => {
     const value = args[index + 1];
     if (value == null || value.startsWith('-')) {
       throw new GameError(`${flag} needs a value.`);
@@ -125,15 +166,15 @@ function parseArgs(argv) {
   }
 
   if (positional.length > 0) {
-    if (!options.command && COMMANDS.has(positional[0])) {
-      options.command = positional.shift();
+    if (!options.command && COMMANDS.has(positional[0] as Command)) {
+      options.command = positional.shift() as Command;
     } else if (!options.command) {
       options.command = 'play';
     }
 
     if (positional.length > 0) {
       if (options.command === 'play' || options.command === 'result' || options.command === 'results' || options.command === 'share') {
-        const value = positional.shift();
+        const value = positional.shift() as string;
         if (/^\d{4}-\d{2}-\d{2}$/.test(value)) options.date = value;
         else options.day = Number(value);
       } else if (options.command === 'archive') {
@@ -156,7 +197,7 @@ function parseArgs(argv) {
   return options;
 }
 
-function resolveDay(options) {
+function resolveDay(options: Options): number {
   if (options.date) {
     const day = dayFromIso(options.date);
     if (day == null) {
@@ -173,7 +214,7 @@ function resolveDay(options) {
   return todayDay();
 }
 
-function validateDay(day) {
+function validateDay(day: number): void {
   if (day < MIN_DAY) {
     throw new GameError(
       `Day ${day} is before the archive. The public archive starts at day ${MIN_DAY} (${formatDayDate(MIN_DAY)}).`,
@@ -181,7 +222,7 @@ function validateDay(day) {
   }
 }
 
-function newRecord(day, total) {
+function newRecord(day: number, total: number): GameRecord {
   const now = new Date().toISOString();
   return {
     day,
@@ -198,7 +239,7 @@ function newRecord(day, total) {
   };
 }
 
-function persist(store, record, stats = null) {
+function persist(store: Store, record: GameRecord, stats: GameStats | null = null): void {
   if (record.answers.length === 0 && !record.completed) return;
 
   if (record.answers.length > record.total) {
@@ -215,7 +256,7 @@ function persist(store, record, stats = null) {
   record.completed = record.answers.length >= record.total;
   if (record.completed && !wasComplete) {
     record.completedAt = record.updatedAt;
-    const started = Date.parse(record.startedAt);
+    const started = Date.parse(record.startedAt ?? '');
     if (Number.isFinite(started)) {
       record.durationMs = Math.max(0, Date.now() - started);
     }
@@ -232,30 +273,43 @@ function persist(store, record, stats = null) {
   putGame(store, record);
 }
 
-function questionStatsFor(stats, index) {
+function questionStatsFor(
+  stats: GameStats | null | undefined,
+  index: number,
+): QuestionStats | null {
   const articleStats = Array.isArray(stats?.articles) ? stats.articles[index] : null;
   if (!articleStats) return null;
   return {
     ...articleStats,
-    played: Number(stats.played) || 0,
+    played: Number(stats?.played) || 0,
   };
 }
 
-function answerWithMetadata(article, answer, stats, index) {
+function answerWithMetadata(
+  article: Article,
+  answer: Answer,
+  stats: GameStats | null,
+  index: number,
+): Answer {
   const questionStats = questionStatsFor(stats, index);
   return {
     ...answer,
     title: article.title,
     correctRate: Number.isFinite(Number(questionStats?.correctRate))
-      ? Number(questionStats.correctRate)
+      ? Number(questionStats?.correctRate)
       : undefined,
     closeRate: Number.isFinite(Number(questionStats?.closeRate))
-      ? Number(questionStats.closeRate)
+      ? Number(questionStats?.closeRate)
       : undefined,
   };
 }
 
-async function askGuess(prompter, article) {
+type GuessOutcome =
+  | { action: 'quit' }
+  | { action: 'skip' }
+  | { action: 'answer'; answer: Answer };
+
+async function askGuess(prompter: Prompter, article: Article): Promise<GuessOutcome> {
   while (true) {
     const value = await prompter.line(`  ${paint(C.emerald, '❯', { bold: true })} `);
     const guess = value.trim();
@@ -309,7 +363,7 @@ async function askGuess(prompter, article) {
   }
 }
 
-async function confirmReplay(prompter, day) {
+async function confirmReplay(prompter: Prompter, day: number): Promise<boolean> {
   const reply = await prompter.key(
     `  Day ${day} already has a saved game. Restart and overwrite it? ${paint(C.faint, '[y/N]')} `,
     { valid: ['y', 'n'], defaultKey: 'n' },
@@ -317,7 +371,7 @@ async function confirmReplay(prompter, day) {
   return reply === 'y';
 }
 
-async function playCommand(options, prompter) {
+async function playCommand(options: Options, prompter: Prompter): Promise<void> {
   const store = loadStore();
   const day = resolveDay(options);
   validateDay(day);
@@ -391,11 +445,11 @@ async function playCommand(options, prompter) {
       print(
         views.renderQuestion({
           day,
-          date: record.date,
+          date: record.date ?? isoDateForDay(day),
           index,
           total,
           answers: record.answers,
-          score: record.score,
+          score: record.score ?? 0,
           article,
           flat: options.flat,
         }),
@@ -413,7 +467,7 @@ async function playCommand(options, prompter) {
         return;
       }
 
-      let answer;
+      let answer: Answer;
       if (outcome.action === 'skip') {
         answer = { result: RESULT.SKIPPED };
       } else {
@@ -503,11 +557,11 @@ async function playCommand(options, prompter) {
   );
 }
 
-function archiveCommand(options) {
+function archiveCommand(options: Options): void {
   const store = loadStore();
   const today = todayDay();
   const limit = options.all ? today - MIN_DAY + 1 : options.limit;
-  const rows = [];
+  const rows: views.ArchiveRow[] = [];
 
   for (let day = today; day >= MIN_DAY && rows.length < limit; day -= 1) {
     rows.push({ day, record: getGame(store, day) });
@@ -536,7 +590,7 @@ function archiveCommand(options) {
   );
 }
 
-function statsCommand(options) {
+function statsCommand(options: Options): void {
   const store = loadStore();
   const today = todayDay();
   const stats = computeStats(completedGames(store), { today });
@@ -559,7 +613,7 @@ function statsCommand(options) {
   );
 }
 
-function resultCommand(options) {
+function resultCommand(options: Options): void {
   const store = loadStore();
   const day = resolveDay(options);
   validateDay(day);
@@ -585,7 +639,7 @@ function resultCommand(options) {
   );
 }
 
-function shareCommand(options) {
+function shareCommand(options: Options): void {
   const store = loadStore();
   const day = resolveDay(options);
   validateDay(day);
@@ -603,7 +657,7 @@ function shareCommand(options) {
   const text = shareText({
     day: record.day,
     answers: record.answers,
-    score: record.score,
+    score: record.score ?? 0,
     corrects: record.corrects,
     closes: record.closes,
     setName: record.emojiSet,
@@ -617,7 +671,7 @@ function shareCommand(options) {
   process.stdout.write(`${text}\n`);
 }
 
-export async function main(argv = process.argv) {
+export async function main(argv: readonly string[] = process.argv): Promise<void> {
   const options = parseArgs(argv);
 
   if (options.help) {
@@ -661,5 +715,3 @@ export async function main(argv = process.argv) {
     prompter.close();
   }
 }
-
-export { parseArgs };

@@ -16,7 +16,7 @@ Or link the working copy while you develop:
 npm link
 ```
 
-Both need Node 18 or newer. The package has no dependencies.
+Both need Node 20 or newer. The package has no runtime dependencies; TypeScript is only used to build it.
 
 ## Play
 
@@ -73,7 +73,13 @@ catfishing play 865
 
 ## Development
 
+The source is TypeScript in `src/`, compiled to `dist/` by `tsc`. Installing the package runs the build automatically.
+
 ```sh
+npm install
 npm test
-node bin/catfishing.js play 865
+npm run build
+node dist/bin/catfishing.js play 865
 ```
+
+`npm test` builds first and then runs the compiled tests with `node --test`. Use `npm run typecheck` for a type check without emitting files.
