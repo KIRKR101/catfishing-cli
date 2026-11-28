@@ -1,6 +1,6 @@
 const ANSI_RE = /\x1b\[[0-9;]*m|\x1b\]8;;[^\x07]*\x07/g;
 
-function colorEnabled() {
+function colorEnabled(): boolean {
   if (process.env.NO_COLOR !== undefined && process.env.FORCE_COLOR === undefined) {
     return false;
   }
@@ -16,7 +16,7 @@ const USE_TRUECOLOR =
   /truecolor|24bit/i.test(process.env.COLORTERM || '') ||
   process.env.FORCE_COLOR === '3';
 
-export function setColorEnabled(enabled) {
+export function setColorEnabled(enabled: boolean): void {
   USE_COLOR = Boolean(enabled);
 }
 
@@ -35,11 +35,13 @@ export const C = {
   faint: '#64748b',
   white: '#f8fafc',
   ink: '#08201d',
-};
+} as const;
 
-const escapeCache = new Map();
+const escapeCache = new Map<string, string>();
 
-function hexToRgb(hex) {
+type Rgb = [number, number, number];
+
+function hexToRgb(hex: string): Rgb {
   const clean = hex.replace('#', '');
   return [
     Number.parseInt(clean.slice(0, 2), 16),
@@ -48,19 +50,20 @@ function hexToRgb(hex) {
   ];
 }
 
-function rgbTo256([r, g, b]) {
+function rgbTo256([r, g, b]: Rgb): number {
   if (r === g && g === b) {
     if (r < 8) return 16;
     if (r > 248) return 231;
     return Math.round(((r - 8) / 247) * 24) + 232;
   }
-  const toCube = (value) => Math.round((value / 255) * 5);
+  const toCube = (value: number) => Math.round((value / 255) * 5);
   return 16 + 36 * toCube(r) + 6 * toCube(g) + toCube(b);
 }
 
-function foreground(hex) {
+function foreground(hex: string): string {
   const key = `fg:${hex}`;
-  if (escapeCache.has(key)) return escapeCache.get(key);
+  const cached = escapeCache.get(key);
+  if (cached !== undefined) return cached;
   const rgb = hexToRgb(hex);
   const code = USE_TRUECOLOR
     ? `\x1b[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`
@@ -69,9 +72,10 @@ function foreground(hex) {
   return code;
 }
 
-function background(hex) {
+function background(hex: string): string {
   const key = `bg:${hex}`;
-  if (escapeCache.has(key)) return escapeCache.get(key);
+  const cached = escapeCache.get(key);
+  if (cached !== undefined) return cached;
   const rgb = hexToRgb(hex);
   const code = USE_TRUECOLOR
     ? `\x1b[48;2;${rgb[0]};${rgb[1]};${rgb[2]}m`
@@ -80,12 +84,13 @@ function background(hex) {
   return code;
 }
 
-function rgbToHex([r, g, b]) {
-  const part = (value) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
+function rgbToHex([r, g, b]: Rgb): string {
+  const part = (value: number) =>
+    Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
   return `#${part(r)}${part(g)}${part(b)}`;
 }
 
-function mix(from, to, amount) {
+function mix(from: string, to: string, amount: number): string {
   const a = hexToRgb(from);
   const b = hexToRgb(to);
   return rgbToHex([
@@ -95,7 +100,23 @@ function mix(from, to, amount) {
   ]);
 }
 
-export function paint(hex, text, { bold = false, dim = false, italic = false, underline = false, inverse = false, bg = null } = {}) {
+export interface PaintOptions {
+  bold?: boolean;
+  dim?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  inverse?: boolean;
+  bg?: string | null;
+}
+
+export function paint(hex: string, text: string | number, {
+  bold = false,
+  dim = false,
+  italic = false,
+  underline = false,
+  inverse = false,
+  bg = null,
+}: PaintOptions = {}): string {
   if (!USE_COLOR) return String(text);
   let prefix = foreground(hex);
   if (bg) prefix += background(bg);
@@ -107,7 +128,11 @@ export function paint(hex, text, { bold = false, dim = false, italic = false, un
   return `${prefix}${text}\x1b[0m`;
 }
 
-export function gradient(text, colors, { bold = false, dim = false } = {}) {
+export function gradient(
+  text: string,
+  colors: readonly string[],
+  { bold = false, dim = false }: { bold?: boolean; dim?: boolean } = {},
+): string {
   const value = String(text);
   if (!USE_COLOR) return value;
   const chars = [...value];
@@ -124,17 +149,22 @@ export function gradient(text, colors, { bold = false, dim = false } = {}) {
     .join('');
 }
 
-export function pill(text, color, bg = C.ink, { bold = true } = {}) {
+export function pill(
+  text: string | number,
+  color: string,
+  bg: string = C.ink,
+  { bold = true }: { bold?: boolean } = {},
+): string {
   if (!USE_COLOR) return String(text);
   return paint(color, ` ${text} `, { bold, bg });
 }
 
-export function link(url, text = url) {
+export function link(url: string, text: string = url): string {
   if (!USE_COLOR) return text;
   return `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
 }
 
-export function stripAnsi(text) {
+export function stripAnsi(text: string): string {
   return String(text).replace(ANSI_RE, '');
 }
 
@@ -142,7 +172,7 @@ const WIDE_RE =
   /[\u1100-\u115F\u2329\u232A\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]|[\u{1F000}-\u{1FAFF}]/u;
 const ZERO_RE = /[\u0300-\u036F\u200B-\u200D\uFE00-\uFE0F\uFEFF]/;
 
-export function visibleWidth(text) {
+export function visibleWidth(text: string): number {
   let width = 0;
   let previousWasJoiner = false;
   for (const char of stripAnsi(text)) {
@@ -160,24 +190,24 @@ export function visibleWidth(text) {
   return width;
 }
 
-export function padEnd(text, target) {
+export function padEnd(text: string, target: number): string {
   const missing = target - visibleWidth(text);
   return missing > 0 ? `${text}${' '.repeat(missing)}` : text;
 }
 
-export function padStart(text, target) {
+export function padStart(text: string, target: number): string {
   const missing = target - visibleWidth(text);
   return missing > 0 ? `${' '.repeat(missing)}${text}` : text;
 }
 
-export function centre(text, target) {
+export function centre(text: string, target: number): string {
   const missing = target - visibleWidth(text);
   if (missing <= 0) return text;
   const left = Math.floor(missing / 2);
   return `${' '.repeat(left)}${text}${' '.repeat(missing - left)}`;
 }
 
-export function truncate(text, target, ellipsis = '…') {
+export function truncate(text: string, target: number, ellipsis = '…'): string {
   if (visibleWidth(text) <= target) return text;
   const plain = stripAnsi(text);
   const ellipsisWidth = visibleWidth(ellipsis);
@@ -189,7 +219,7 @@ export function truncate(text, target, ellipsis = '…') {
   return `${result.trimEnd()}${ellipsis}`;
 }
 
-export function align(left, right, target) {
+export function align(left: string, right: string, target: number): string {
   if (!right) return left;
   const leftWidth = visibleWidth(left);
   const rightWidth = visibleWidth(right);
@@ -200,9 +230,9 @@ export function align(left, right, target) {
   return `${left}\n${padStart(right, target).replace(/[ \t]+$/, '')}`;
 }
 
-export function wrap(text, maxWidth) {
+export function wrap(text: string, maxWidth: number): string[] {
   if (!text) return [''];
-  const output = [];
+  const output: string[] = [];
   for (const paragraph of String(text).split(/\r?\n/)) {
     const words = paragraph.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) {
@@ -243,15 +273,26 @@ export function wrap(text, maxWidth) {
   return output.length > 0 ? output : [''];
 }
 
-export function flow(items, maxWidth, { separator = ' · ' } = {}) {
-  const lines = [];
+export interface FlowItem {
+  text: string;
+  style?: ((text: string) => string) | null;
+}
+
+export type FlowEntry = string | FlowItem;
+
+export function flow(
+  items: readonly FlowEntry[],
+  maxWidth: number,
+  { separator = ' · ' }: { separator?: string } = {},
+): string[] {
+  const lines: string[] = [];
   let line = '';
   let lineWidth = 0;
   const separatorWidth = visibleWidth(separator);
 
   for (const item of items) {
     const text = typeof item === 'string' ? item : item.text;
-    const style = typeof item === 'string' ? null : item.style;
+    const style = typeof item === 'string' ? null : item.style ?? null;
     if (!text) continue;
 
     const styled = style ? style(text) : text;
@@ -286,26 +327,39 @@ export function flow(items, maxWidth, { separator = ' · ' } = {}) {
   return lines;
 }
 
-export function rule(width, color = C.emeraldDim) {
+export function rule(width: number, color: string = C.emeraldDim): string {
   return paint(color, '─'.repeat(Math.max(0, width)));
 }
 
-export function gradientRule(width, colors = [C.emeraldDim, C.emerald, C.emeraldDim]) {
+export function gradientRule(
+  width: number,
+  colors: readonly string[] = [C.emeraldDim, C.emerald, C.emeraldDim],
+): string {
   return gradient('─'.repeat(Math.max(0, width)), colors);
 }
 
-export function gradientBar(value, max, width, { from = C.emeraldDim, to = C.emerald, empty = C.faint } = {}) {
+export function gradientBar(
+  value: number,
+  max: number,
+  width: number,
+  { from = C.emeraldDim, to = C.emerald, empty = C.faint }: { from?: string; to?: string; empty?: string } = {},
+): string {
   const safeMax = max > 0 ? max : 1;
   const filled = Math.max(0, Math.min(width, Math.round((value / safeMax) * width)));
   const solid = filled > 0 ? gradient('█'.repeat(filled), [from, to]) : '';
   return `${solid}${paint(empty, '░'.repeat(width - filled))}`;
 }
 
-export function shade(hex, amount = 0.5) {
+export function shade(hex: string, amount = 0.5): string {
   return mix('#000000', hex, Math.max(0, Math.min(1, amount)));
 }
 
-function topBorder(width, title, borderColor, titleColor) {
+function topBorder(
+  width: number,
+  title: string | null | undefined,
+  borderColor: string,
+  titleColor: string,
+): string {
   if (!title) return paint(borderColor, `╭${'─'.repeat(width - 2)}╮`);
   const label = ` ${title} `;
   const labelWidth = visibleWidth(label);
@@ -319,7 +373,21 @@ function topBorder(width, title, borderColor, titleColor) {
   )}`;
 }
 
-export function panelRaw(lines, { width, padding = 3, borderColor = C.emeraldDim, title, titleColor = C.emeraldSoft } = {}) {
+export interface PanelOptions {
+  width: number;
+  padding?: number;
+  borderColor?: string;
+  title?: string | null;
+  titleColor?: string;
+}
+
+export function panelRaw(lines: readonly string[], {
+  width,
+  padding = 3,
+  borderColor = C.emeraldDim,
+  title,
+  titleColor = C.emeraldSoft,
+}: PanelOptions): string[] {
   const safeWidth = Math.max(20, width);
   const inner = safeWidth - 2 - padding * 2;
   const output = [topBorder(safeWidth, title, borderColor, titleColor)];
@@ -334,13 +402,19 @@ export function panelRaw(lines, { width, padding = 3, borderColor = C.emeraldDim
   return output;
 }
 
-export function layout() {
+export interface Layout {
+  width: number;
+  indent: number;
+  columns: number;
+}
+
+export function layout(): Layout {
   const columns = process.stdout.columns || 80;
   const width = Math.max(40, Math.min(columns - 4, 84));
   return { width, indent: 2, columns };
 }
 
-export function indentLines(lines, spaces = 2) {
+export function indentLines(lines: readonly string[], spaces = 2): string[] {
   const prefix = ' '.repeat(spaces);
   return lines.map((line) => (String(line).trim() ? `${prefix}${line}` : ''));
 }

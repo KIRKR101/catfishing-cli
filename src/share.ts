@@ -1,6 +1,14 @@
-import { RESULT, formatScore } from './game.js';
+import { RESULT, formatScore, type Answer } from './game.js';
 
-export const EMOJI_SETS = {
+export interface EmojiSet {
+  correct: string;
+  close: string;
+  incorrect: string;
+  skipped: string;
+  notShown: string;
+}
+
+export const EMOJI_SETS: Record<string, EmojiSet> = {
   default: {
     correct: '🐈',
     close: '🥚',
@@ -31,11 +39,12 @@ export const EMOJI_SETS = {
   },
 };
 
-export function emojiSetFor(name) {
+export function emojiSetFor(name: string | undefined): EmojiSet {
+  if (!name) return EMOJI_SETS.default;
   return EMOJI_SETS[name] ?? EMOJI_SETS.default;
 }
 
-export function emojiRows(answers, setName = 'default') {
+export function emojiRows(answers: readonly Answer[], setName = 'default'): string[] {
   const set = emojiSetFor(setName);
   const symbols = answers
     .slice(0, 10)
@@ -49,11 +58,17 @@ export function shareText({
   day,
   answers,
   score,
-  corrects,
-  closes,
-  link = 'catfishing.net',
   setName = 'default',
-}) {
+  link = 'catfishing.net',
+}: {
+  day: number;
+  answers: readonly Answer[];
+  score: number;
+  corrects?: number;
+  closes?: number;
+  link?: string;
+  setName?: string;
+}): string {
   const playable = answers.filter(
     (answer) => answer.result !== RESULT.NOT_SHOWN,
   ).length;

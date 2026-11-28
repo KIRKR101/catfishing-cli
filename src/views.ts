@@ -1,14 +1,24 @@
+import type { Preview, QuestionStats } from './api.js';
+import {
+  MIN_DAY,
+  formatDayDate,
+} from './day.js';
 import {
   MAX_SCORE,
   RESULT,
   formatScore,
   groupCategories,
   splitTitle,
+  type Answer,
+  type Article,
+  type Result,
 } from './game.js';
 import {
   emojiRows,
   shareText,
 } from './share.js';
+import type { GlobalSnapshot, Stats } from './stats.js';
+import type { GameRecord } from './storage.js';
 import {
   align,
   C,
@@ -28,12 +38,8 @@ import {
   visibleWidth,
   wrap,
 } from './ui.js';
-import {
-  MIN_DAY,
-  formatDayDate,
-} from './day.js';
 
-const SYMBOL = {
+const SYMBOL: Record<Result, string> = {
   [RESULT.CORRECT]: '✔',
   [RESULT.CLOSE]: '◐',
   [RESULT.INCORRECT]: '✘',
@@ -41,7 +47,7 @@ const SYMBOL = {
   [RESULT.NOT_SHOWN]: '·',
 };
 
-const COLOR = {
+const COLOR: Record<Result, string> = {
   [RESULT.CORRECT]: C.emerald,
   [RESULT.CLOSE]: C.amber,
   [RESULT.INCORRECT]: C.red,
@@ -49,7 +55,7 @@ const COLOR = {
   [RESULT.NOT_SHOWN]: C.faint,
 };
 
-const LABEL = {
+const LABEL: Record<Result, string> = {
   [RESULT.CORRECT]: 'Correct',
   [RESULT.CLOSE]: 'Close enough',
   [RESULT.INCORRECT]: 'Not quite',
@@ -57,18 +63,19 @@ const LABEL = {
   [RESULT.NOT_SHOWN]: 'Hidden',
 };
 
-const faint = (text) => paint(C.faint, text, { dim: true });
-const muted = (text) => paint(C.muted, text);
-const cream = (text) => paint(C.cream, text);
-const amber = (text) => paint(C.amber, text);
-const emerald = (text) => paint(C.emerald, text);
-const boldCream = (text) => paint(C.cream, text, { bold: true });
-const boldAmber = (text) => paint(C.amber, text, { bold: true });
-const violet = (text) => paint(C.violet, text);
-const key = (text) => paint(C.cream, text, { bold: true });
-const section = (text) => boldCream(text);
+const faint = (text: string) => paint(C.faint, text, { dim: true });
+const muted = (text: string) => paint(C.muted, text);
+const cream = (text: string) => paint(C.cream, text);
+const amber = (text: string) => paint(C.amber, text);
+const emerald = (text: string) => paint(C.emerald, text);
+const boldCream = (text: string) => paint(C.cream, text, { bold: true });
+const boldAmber = (text: string) => paint(C.amber, text, { bold: true });
+const violet = (text: string) => paint(C.violet, text);
+const key = (text: string) => paint(C.cream, text, { bold: true });
+const section = (text: string) => boldCream(text);
 
-export function scoreColor(score) {
+export function scoreColor(score: number | null | undefined): string {
+  if (typeof score !== 'number') return C.red;
   if (score >= MAX_SCORE) return C.emeraldSoft;
   if (score >= 7) return C.emerald;
   if (score >= 4) return C.amber;
@@ -76,7 +83,7 @@ export function scoreColor(score) {
   return C.red;
 }
 
-function verdictFor(score) {
+function verdictFor(score: number): string {
   if (score >= MAX_SCORE) return 'purrfect';
   if (score >= 8) return 'excellent';
   if (score >= 6) return 'solid';
@@ -85,11 +92,21 @@ function verdictFor(score) {
   return 'tough day';
 }
 
-function masthead({ day, width, subtitle = null, tag = null }) {
+function masthead({
+  day,
+  width,
+  subtitle = null,
+  tag = null,
+}: {
+  day?: number | null;
+  width: number;
+  subtitle?: string | null;
+  tag?: string | null;
+}): string[] {
   const title = gradient('catfishing', [C.emeraldSoft, C.emerald, C.amber], { bold: true });
   const left = `${paint(C.emerald, '🐈')}  ${title}`;
 
-  const right = [];
+  const right: string[] = [];
   if (tag) right.push(faint(tag));
   if (day != null) {
     right.push(
@@ -104,7 +121,19 @@ function masthead({ day, width, subtitle = null, tag = null }) {
   return lines;
 }
 
-function progressLine({ answers, total, score, width, current = null }) {
+function progressLine({
+  answers,
+  total,
+  score,
+  width,
+  current = null,
+}: {
+  answers: readonly Answer[];
+  total: number;
+  score: number;
+  width: number;
+  current?: number | null;
+}): string {
   const marks = Array.from({ length: total }, (_, index) => {
     const answer = answers[index];
     if (answer) return paint(COLOR[answer.result] ?? C.faint, SYMBOL[answer.result] ?? '·');
@@ -118,9 +147,9 @@ function progressLine({ answers, total, score, width, current = null }) {
   return align(left, right, width);
 }
 
-function categoryLines(article, width, flat) {
+function categoryLines(article: Article, width: number, flat: boolean): string[] {
   const inner = width - 8;
-  const lines = [];
+  const lines: string[] = [];
 
   if (!article.categories.length) {
     return [faint('No categories.')];
@@ -161,7 +190,7 @@ function categoryLines(article, width, flat) {
   return lines;
 }
 
-function previewPanel(preview, width) {
+function previewPanel(preview: Preview, width: number): string[] {
   const extract = String(preview?.extract ?? '').replace(/\s+/g, ' ').trim();
   if (!extract) return [];
 
@@ -178,7 +207,7 @@ function previewPanel(preview, width) {
   );
 }
 
-function titleLines(article, width) {
+function titleLines(article: Article, width: number): string[] {
   const { main, note } = splitTitle(article.title);
   const plain = note ? `${main} (${note})` : main;
   if (visibleWidth(plain) <= width) {
@@ -192,22 +221,32 @@ function titleLines(article, width) {
   return lines;
 }
 
-function pointsFor(answer) {
+function pointsFor(answer: Answer): string {
   if (answer.result === RESULT.CORRECT) return '+1';
   if (answer.result === RESULT.CLOSE) return '+0.5';
   return '+0';
 }
 
+export interface RenderQuestionOptions {
+  day: number;
+  date: string;
+  index: number;
+  total: number;
+  answers: readonly Answer[];
+  score: number;
+  article: Article;
+  flat?: boolean;
+}
+
 export function renderQuestion({
   day,
-  date,
   index,
   total,
   answers,
   score,
   article,
   flat = false,
-}) {
+}: RenderQuestionOptions): string[] {
   const { width } = layout();
   const lines = masthead({
     day,
@@ -252,18 +291,26 @@ export function renderQuestion({
   return lines;
 }
 
+export interface RenderAnswerOptions {
+  article: Article;
+  preview: Preview;
+  answer: Answer;
+  questionStats: QuestionStats | null;
+  width?: number;
+}
+
 export function renderAnswer({
   article,
   preview,
   answer,
   questionStats,
   width = layout().width,
-}) {
+}: RenderAnswerOptions): string[] {
   const color = COLOR[answer.result] ?? C.faint;
   const symbol = SYMBOL[answer.result] ?? '·';
   const label = LABEL[answer.result] ?? 'Answered';
 
-  const lines = [];
+  const lines: string[] = [];
   const badgeColor = answer.result === RESULT.SKIPPED ? C.muted : color;
   const badge = `${paint(badgeColor, symbol)} ${paint(badgeColor, label, { bold: true })}${
     answer.dym ? faint(' · did you mean') : ''
@@ -309,7 +356,7 @@ export function renderAnswer({
     const played = Number(questionStats.played ?? 0);
     const correct = Number(questionStats.correctRate);
     const close = Number(questionStats.closeRate);
-    const parts = [];
+    const parts: string[] = [];
     if (Number.isFinite(correct)) {
       parts.push(`${emerald(`${Math.round(correct)}%`)} ${faint('correct')}`);
     }
@@ -358,7 +405,7 @@ export function renderAnswer({
   return lines;
 }
 
-function percentileFrom(score, buckets) {
+function percentileFrom(score: number, buckets: readonly number[]): number | null {
   const total = buckets.reduce((sum, count) => sum + count, 0);
   if (!total) return null;
   const index = Math.max(0, Math.min(buckets.length - 1, Math.round(score * 2)));
@@ -367,13 +414,23 @@ function percentileFrom(score, buckets) {
   return Math.max(0, Math.min(100, (100 * (below + 0.5 * buckets[index])) / total));
 }
 
-function scorePanel({ record, width, global, title = 'your result' }) {
+function scorePanel({
+  record,
+  width,
+  global,
+  title = 'your result',
+}: {
+  record: GameRecord;
+  width: number;
+  global?: GlobalSnapshot | null;
+  title?: string;
+}): string[] {
   const answers = record.answers ?? [];
   const score = record.score ?? 0;
   const total = record.total ?? answers.length ?? MAX_SCORE;
   const color = scoreColor(score);
   const inner = width - 8;
-  const lines = [];
+  const lines: string[] = [];
 
   const verdict = verdictFor(score);
   lines.push(centre(paint(color, verdict.toUpperCase(), { bold: true }), inner));
@@ -419,8 +476,8 @@ function scorePanel({ record, width, global, title = 'your result' }) {
         ? percentile.toFixed(1)
         : String(Math.round(percentile));
     const average =
-      Number.isFinite(Number(global.scoresMean)) && Number(global.scoresMean) > 0
-        ? faint(`players average ${Number(global.scoresMean).toFixed(1)}`)
+      Number.isFinite(Number(global?.scoresMean)) && Number(global?.scoresMean) > 0
+        ? faint(`players average ${Number(global?.scoresMean).toFixed(1)}`)
         : '';
     const compared = muted(`better than ${percentileText}% of players`);
     lines.push('');
@@ -435,12 +492,12 @@ function scorePanel({ record, width, global, title = 'your result' }) {
   });
 }
 
-function shareLines({ record, width }) {
+function shareLines({ record, width }: { record: GameRecord; width: number }): string[] {
   if (!record.answers || record.answers.length === 0) return [];
   const text = shareText({
     day: record.day,
     answers: record.answers,
-    score: record.score,
+    score: record.score ?? 0,
     corrects: record.corrects,
     closes: record.closes,
     setName: record.emojiSet,
@@ -449,7 +506,13 @@ function shareLines({ record, width }) {
   return [section('Share'), '', ...body.map((line) => cream(line))];
 }
 
-export function renderSummary({ record, global, storeFile }) {
+export interface RenderSummaryOptions {
+  record: GameRecord;
+  global?: GlobalSnapshot | null;
+  storeFile: string;
+}
+
+export function renderSummary({ record, global }: RenderSummaryOptions): string[] {
   const { width } = layout();
   const lines = masthead({ day: record.day, width, tag: 'result' });
   lines.push('');
@@ -466,22 +529,28 @@ export function renderSummary({ record, global, storeFile }) {
   return lines;
 }
 
-function tableHeader() {
-  const head = (text) => paint(C.muted, text, { bold: true });
+function tableHeader(): string {
+  const head = (text: string) => paint(C.muted, text, { bold: true });
   return `${padEnd(head('DAY'), 5)}${padEnd(head('DATE'), 17)}${padStart(
     head('SCORE'),
     8,
   )}  ${head('QUESTIONS')}`;
 }
 
-function answerStrip(record) {
+function answerStrip(record: GameRecord): string {
   return (record.answers ?? [])
     .slice(0, MAX_SCORE)
     .map((answer) => paint(COLOR[answer.result] ?? C.faint, SYMBOL[answer.result] ?? '·'))
     .join('');
 }
 
-export function renderResult({ record, global, storeFile }) {
+export interface RenderResultOptions {
+  record: GameRecord;
+  global?: GlobalSnapshot | null;
+  storeFile: string;
+}
+
+export function renderResult({ record, global }: RenderResultOptions): string[] {
   const { width } = layout();
   const lines = masthead({
     day: record.day,
@@ -501,7 +570,7 @@ export function renderResult({ record, global, storeFile }) {
     const symbol = SYMBOL[answer.result] ?? '·';
     const title = answer.title || 'Unknown article';
     const { main, note } = splitTitle(title);
-    const rate = Number.isFinite(answer.correctRate)
+    const rate = typeof answer.correctRate === 'number' && Number.isFinite(answer.correctRate)
       ? faint(`${Math.round(answer.correctRate)}% correct`)
       : '';
 
@@ -537,7 +606,18 @@ export function renderResult({ record, global, storeFile }) {
   return lines;
 }
 
-export function renderArchive({ rows, summary, storeFile }) {
+export interface ArchiveRow {
+  day: number;
+  record: GameRecord | null;
+}
+
+export interface RenderArchiveOptions {
+  rows: ArchiveRow[];
+  summary: Stats | null;
+  storeFile: string;
+}
+
+export function renderArchive({ rows, summary, storeFile }: RenderArchiveOptions): string[] {
   const { width } = layout();
   const lines = masthead({ width, tag: 'archive' });
   lines.push('');
@@ -589,7 +669,13 @@ export function renderArchive({ rows, summary, storeFile }) {
   return lines;
 }
 
-export function renderStats({ stats, recentRows, storeFile }) {
+export interface RenderStatsOptions {
+  stats: Stats;
+  recentRows: ArchiveRow[];
+  storeFile: string;
+}
+
+export function renderStats({ stats, recentRows, storeFile }: RenderStatsOptions): string[] {
   const { width } = layout();
   const lines = masthead({ width, tag: 'stats' });
   lines.push('');
@@ -603,12 +689,12 @@ export function renderStats({ stats, recentRows, storeFile }) {
 
   const inner = width - 8;
   const labelWidth = 17;
-  const kv = (label, value) =>
+  const kv = (label: string, value: string) =>
     `${muted(label)}${' '.repeat(Math.max(1, labelWidth - visibleWidth(label)))}${value}`;
 
   // label + value must fit the panel, or the row wraps and breaks the box.
   const percentBar = Math.max(4, Math.min(10, inner - labelWidth - 11));
-  const percentCell = (percent, count, color) =>
+  const percentCell = (percent: number, count: number, color: string) =>
     `${paint(color, padStart(`${Math.round(percent)}%`, 4), { bold: true })} ${faint(
       padStart(`(${count})`, 4),
     )}  ${gradientBar(percent, 100, percentBar, {
@@ -666,7 +752,7 @@ export function renderStats({ stats, recentRows, storeFile }) {
   lines.push(section('Score distribution'));
   lines.push('');
 
-  const chart = [];
+  const chart: string[] = [];
   const maxCount = Math.max(...stats.distribution, 1);
   const countWidth = String(maxCount).length;
   for (let index = 0; index < stats.distribution.length; index += 1) {
@@ -697,26 +783,31 @@ export function renderStats({ stats, recentRows, storeFile }) {
   return lines;
 }
 
-function renderArchiveRows(rows) {
+function renderArchiveRows(rows: readonly ArchiveRow[]): string[] {
   const { width } = layout();
-  const lines = [];
+  const lines: string[] = [];
   lines.push(tableHeader());
   lines.push(rule(width));
   for (const row of rows) {
     const { day, record } = row;
     const date = formatDayDate(day);
-    const color = scoreColor(record.score);
+    const color = scoreColor(record?.score);
     lines.push(
       `${padEnd(paint(C.cream, String(day)), 5)}${padEnd(muted(date), 17)}${padStart(
-        paint(color, formatScore(record.score), { bold: true }),
+        paint(color, formatScore(record?.score), { bold: true }),
         8,
-      )}  ${answerStrip(record)}`,
+      )}  ${record ? answerStrip(record) : ''}`,
     );
   }
   return lines;
 }
 
-function helpRow(label, description, width, { column = 35, color = amber } = {}) {
+function helpRow(
+  label: string,
+  description: string,
+  width: number,
+  { column = 35, color = amber }: { column?: number; color?: (text: string) => string } = {},
+): string[] {
   const styled = `  ${color(label)}`;
   const descriptionColumn = Math.min(column, width - 12);
   const line = `${padEnd(styled, descriptionColumn)}  ${muted(description)}`;
@@ -727,7 +818,7 @@ function helpRow(label, description, width, { column = 35, color = amber } = {})
   ];
 }
 
-export function renderHelp() {
+export function renderHelp(): string[] {
   const { width } = layout();
   const lines = masthead({ width, tag: 'help' });
   lines.push('');
@@ -794,10 +885,10 @@ export function renderHelp() {
   return lines;
 }
 
-export function renderError(message) {
+export function renderError(message: string): string[] {
   return ['', `${paint(C.red, '✘')} ${message}`, ''];
 }
 
-export function renderNotice(message) {
+export function renderNotice(message: string): string[] {
   return ['', `${paint(C.amber, '•')} ${message}`, ''];
 }

@@ -1,7 +1,35 @@
 import { RESULT } from './game.js';
+import type { GameRecord } from './storage.js';
 
-export function computeStats(games, { today } = {}) {
-  const completed = games.filter((game) => game.completed && Number.isFinite(game.score));
+export interface GlobalSnapshot {
+  played: number;
+  scoresMean: number;
+  correctsMean: number;
+  scores: number[];
+  corrects: number[];
+}
+
+export interface Stats {
+  played: number;
+  average: number;
+  best: number | null;
+  bestDays: number[];
+  distribution: number[];
+  currentStreak: number;
+  bestStreak: number;
+  corrects: number;
+  closes: number;
+  questions: number;
+  correctPercent: number;
+  closePercent: number;
+  perfectDays: number;
+}
+
+export function computeStats(games: readonly GameRecord[], { today }: { today?: number } = {}): Stats {
+  const completed = games.filter(
+    (game): game is GameRecord & { score: number } =>
+      game.completed && typeof game.score === 'number' && Number.isFinite(game.score),
+  );
   const played = completed.length;
   const scores = completed.map((game) => game.score);
   const totalScore = scores.reduce((sum, score) => sum + score, 0);
@@ -20,7 +48,7 @@ export function computeStats(games, { today } = {}) {
   const daySet = new Set(completed.map((game) => game.day));
   let bestStreak = 0;
   let run = 0;
-  let previous = null;
+  let previous: number | null = null;
   for (const day of [...daySet].sort((a, b) => a - b)) {
     if (previous !== null && day === previous + 1) run += 1;
     else run = 1;
@@ -30,7 +58,7 @@ export function computeStats(games, { today } = {}) {
 
   let currentStreak = 0;
   if (Number.isInteger(today)) {
-    let cursor = daySet.has(today) ? today : today - 1;
+    let cursor = daySet.has(today as number) ? (today as number) : (today as number) - 1;
     while (daySet.has(cursor)) {
       currentStreak += 1;
       cursor -= 1;
@@ -70,7 +98,10 @@ export function computeStats(games, { today } = {}) {
  * Percentage of players this score beats, using the day's score histogram.
  * Mirrors the calculation used by catfishing itself.
  */
-export function percentileForScore(score, buckets) {
+export function percentileForScore(
+  score: number,
+  buckets: readonly number[] | null | undefined,
+): number | null {
   if (!Array.isArray(buckets) || buckets.length === 0) return null;
   const total = buckets.reduce((sum, count) => sum + (Number(count) || 0), 0);
   if (total === 0) return null;
@@ -86,15 +117,22 @@ export function percentileForScore(score, buckets) {
   );
 }
 
-export function globalSnapshot(stats) {
+export function globalSnapshot(stats: unknown): GlobalSnapshot | null {
   if (!stats || typeof stats !== 'object') return null;
-  if (!Array.isArray(stats.scores) || !Array.isArray(stats.corrects)) return null;
+  const value = stats as {
+    played?: unknown;
+    scoresMean?: unknown;
+    correctsMean?: unknown;
+    scores?: unknown;
+    corrects?: unknown;
+  };
+  if (!Array.isArray(value.scores) || !Array.isArray(value.corrects)) return null;
 
   return {
-    played: Number(stats.played) || 0,
-    scoresMean: Number(stats.scoresMean) || 0,
-    correctsMean: Number(stats.correctsMean) || 0,
-    scores: stats.scores.map((value) => Number(value) || 0),
-    corrects: stats.corrects.map((value) => Number(value) || 0),
+    played: Number(value.played) || 0,
+    scoresMean: Number(value.scoresMean) || 0,
+    correctsMean: Number(value.correctsMean) || 0,
+    scores: value.scores.map((entry: unknown) => Number(entry) || 0),
+    corrects: value.corrects.map((entry: unknown) => Number(entry) || 0),
   };
 }

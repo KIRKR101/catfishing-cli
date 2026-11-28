@@ -1,4 +1,4 @@
-import readline from 'node:readline';
+import readline, { type Key } from 'node:readline';
 
 export class PromptAbort extends Error {
   constructor(message = 'Cancelled') {
@@ -7,8 +7,34 @@ export class PromptAbort extends Error {
   }
 }
 
+type PromptInput = NodeJS.ReadableStream & {
+  isTTY?: boolean;
+  setRawMode?(mode: boolean): unknown;
+};
+
+type PromptOutput = {
+  isTTY?: boolean;
+  write(chunk: string): boolean;
+};
+
+export interface PrompterOptions {
+  input?: PromptInput;
+  output?: PromptOutput;
+}
+
+export interface KeyOptions {
+  valid?: readonly string[];
+  defaultKey?: string;
+}
+
 export class Prompter {
-  constructor({ input = process.stdin, output = process.stdout } = {}) {
+  readonly interactive: boolean;
+  private readonly input: PromptInput;
+  private readonly output: PromptOutput;
+  private readline?: readline.Interface;
+  private lines?: AsyncIterator<string>;
+
+  constructor({ input = process.stdin, output = process.stdout }: PrompterOptions = {}) {
     this.input = input;
     this.output = output;
     this.interactive = Boolean(input.isTTY && output.isTTY);
@@ -24,10 +50,10 @@ export class Prompter {
     }
   }
 
-  async line(prompt) {
+  async line(prompt: string): Promise<string> {
     if (!this.interactive) {
       this.output.write(prompt);
-      const next = await this.lines.next();
+      const next = await this.lines!.next();
       if (next.done) throw new PromptAbort('End of input');
       this.output.write(`${next.value}\n`);
       return next.value;
@@ -36,7 +62,10 @@ export class Prompter {
     return this.#readInteractive(prompt, { mode: 'line' });
   }
 
-  async key(prompt, { valid = ['y', 'n'], defaultKey = 'n' } = {}) {
+  async key(prompt: string, {
+    valid = ['y', 'n'],
+    defaultKey = 'n',
+  }: KeyOptions = {}): Promise<string> {
     if (!this.interactive) {
       const answer = (await this.line(prompt)).trim().toLowerCase();
       const first = [...answer][0];
@@ -46,7 +75,10 @@ export class Prompter {
     return this.#readInteractive(prompt, { mode: 'key', valid, defaultKey });
   }
 
-  #readInteractive(prompt, { mode, valid = [], defaultKey }) {
+  #readInteractive(
+    prompt: string,
+    { mode, valid = [], defaultKey }: { mode: 'line' | 'key'; valid?: readonly string[]; defaultKey?: string },
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       let buffer = '';
       let settled = false;
@@ -61,28 +93,28 @@ export class Prompter {
         settled = true;
         this.input.off('keypress', onKey);
         try {
-          this.input.setRawMode(false);
+          this.input.setRawMode?.(false);
         } catch {
           // Ignore terminals that cannot leave raw mode.
         }
         this.input.pause();
       };
 
-      const finish = (value, echo = buffer) => {
+      const finish = (value: string, echo: string = buffer) => {
         if (settled) return;
         this.output.write(`\r\x1b[2K${prompt}${echo}\r\n`);
         cleanup();
         resolve(value);
       };
 
-      const fail = (error) => {
+      const fail = (error: Error) => {
         if (settled) return;
         this.output.write('\r\n');
         cleanup();
         reject(error);
       };
 
-      const onKey = (sequence, key = {}) => {
+      const onKey = (sequence: string, key: Key = {}) => {
         if (key.ctrl && key.name === 'c') {
           this.output.write('^C');
           fail(new PromptAbort());
@@ -90,7 +122,7 @@ export class Prompter {
         }
 
         if (key.name === 'return' || key.name === 'enter' || sequence === '\r' || sequence === '\n') {
-          if (mode === 'key') finish(defaultKey, defaultKey);
+          if (mode === 'key') finish(defaultKey ?? '');
           else finish(buffer);
           return;
         }
@@ -120,7 +152,7 @@ export class Prompter {
       };
 
       try {
-        this.input.setRawMode(true);
+        this.input.setRawMode?.(true);
       } catch {
         fail(new PromptAbort('This terminal does not support interactive input.'));
         return;
@@ -132,7 +164,7 @@ export class Prompter {
     });
   }
 
-  close() {
+  close(): void {
     if (this.readline) this.readline.close();
   }
 }

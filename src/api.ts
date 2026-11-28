@@ -3,20 +3,51 @@ import {
   formatDayDate,
   todayDay,
 } from './day.js';
-import { buildArticle } from './game.js';
+import { buildArticle, type Article, type RawArticle } from './game.js';
 
 const HOSTS = ['https://catfishing.net', 'https://categoryfishing.net'];
 const USER_AGENT = 'catfishing-cli/1.0 (unofficial terminal client)';
 
 export class GameError extends Error {
-  constructor(message, code = 'game-error') {
+  readonly code: string;
+
+  constructor(message: string, code = 'game-error') {
     super(message);
     this.name = 'GameError';
     this.code = code;
   }
 }
 
-function invalidDayMessage(day) {
+export type PopularGuess = [name: string, detail: unknown, count: number];
+
+export interface QuestionStats {
+  correctRate?: number;
+  closeRate?: number;
+  popular?: PopularGuess[];
+  played?: number;
+}
+
+export interface GameStats {
+  played?: number;
+  scoresMean?: number;
+  correctsMean?: number;
+  scores?: number[];
+  corrects?: number[];
+  emojiSet?: string;
+  articles?: QuestionStats[];
+}
+
+export interface Preview {
+  extract?: string;
+}
+
+export interface GameData {
+  articles: Article[];
+  previews: Preview[];
+  stats: GameStats;
+}
+
+function invalidDayMessage(day: number): string {
   const today = todayDay();
   if (day < MIN_DAY) {
     return `The archive starts at day ${MIN_DAY} (${formatDayDate(MIN_DAY)}).`;
@@ -27,30 +58,43 @@ function invalidDayMessage(day) {
   return `Day ${day} is not available. The server said "Invalid day".`;
 }
 
-function validateGameData(data) {
-  if (!data || typeof data !== 'object' || !Array.isArray(data.articles)) {
+function validateGameData(data: unknown): GameData {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !Array.isArray((data as { articles?: unknown }).articles)
+  ) {
     throw new GameError('The server returned an unexpected response.', 'bad-data');
   }
 
-  const articles = data.articles.map(buildArticle);
-  const previews = Array.isArray(data.previews) ? data.previews : [];
-  const stats = data.stats && typeof data.stats === 'object' ? data.stats : {};
+  const raw = data as {
+    articles: RawArticle[];
+    previews?: Preview[];
+    stats?: GameStats;
+  };
+
+  const articles = raw.articles.map(buildArticle);
+  const previews = Array.isArray(raw.previews) ? raw.previews : [];
+  const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
 
   return { articles, previews, stats };
 }
 
-function delay(ms) {
+function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function fetchGame(day, { timeout = 15000, retries = 1 } = {}) {
+export async function fetchGame(
+  day: number,
+  { timeout = 15000, retries = 1 }: { timeout?: number; retries?: number } = {},
+): Promise<GameData> {
   if (!Number.isInteger(day) || day < MIN_DAY) {
     throw new GameError(invalidDayMessage(day), 'invalid-day');
   }
 
   for (const host of HOSTS) {
     for (let attempt = 0; attempt <= retries; attempt += 1) {
-      let response;
+      let response: Response;
       try {
         response = await fetch(`${host}/app/game?day=${day}`, {
           headers: {
@@ -68,14 +112,16 @@ export async function fetchGame(day, { timeout = 15000, retries = 1 } = {}) {
       }
 
       if (response.status === 400) {
-        let body = null;
+        let body: { message?: string } | null = null;
         try {
-          body = await response.json();
+          body = (await response.json()) as { message?: string } | null;
         } catch {
           // Ignore an unreadable error body.
         }
         throw new GameError(
-          body?.message === 'Invalid day' ? invalidDayMessage(day) : `The server said: ${body?.message ?? 'Bad request'}.`,
+          body?.message === 'Invalid day'
+            ? invalidDayMessage(day)
+            : `The server said: ${body?.message ?? 'Bad request'}.`,
           'invalid-day',
         );
       }

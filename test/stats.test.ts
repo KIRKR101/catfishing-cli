@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { RESULT } from '../src/game.js';
 import {
   computeStats,
   globalSnapshot,
   percentileForScore,
 } from '../src/stats.js';
+import type { GameRecord } from '../src/storage.js';
 
-function game(day, score, corrects, closes, total = 10) {
+function game(day: number, score: number, corrects: number, closes: number, total = 10): GameRecord {
   return {
     day,
     score,
@@ -18,10 +20,10 @@ function game(day, score, corrects, closes, total = 10) {
     answers: Array.from({ length: total }, (_, index) => ({
       result:
         index < corrects
-          ? 'correct'
+          ? RESULT.CORRECT
           : index < corrects + closes
-            ? 'close'
-            : 'incorrect',
+            ? RESULT.CLOSE
+            : RESULT.INCORRECT,
     })),
   };
 }
@@ -58,10 +60,10 @@ test('hidden questions are excluded from the questions denominator', () => {
   const hidden = {
     ...game(100, 1.5, 1, 1),
     answers: [
-      { result: 'correct' },
-      { result: 'close' },
-      { result: 'incorrect' },
-      { result: 'notShown' },
+      { result: RESULT.CORRECT },
+      { result: RESULT.CLOSE },
+      { result: RESULT.INCORRECT },
+      { result: RESULT.NOT_SHOWN },
     ],
     total: 4,
   };
@@ -88,6 +90,7 @@ test('global snapshots keep the score histogram', () => {
     scores: Array.from({ length: 21 }, (_, index) => index),
     corrects: Array.from({ length: 11 }, (_, index) => index),
   });
+  if (!snapshot) throw new Error('expected a global snapshot');
   assert.equal(snapshot.played, 100);
   assert.equal(snapshot.scores.length, 21);
   assert.equal(snapshot.corrects.length, 11);

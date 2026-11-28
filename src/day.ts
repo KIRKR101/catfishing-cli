@@ -5,28 +5,28 @@ const DAY_MS = 86_400_000;
 export const MIN_DAY = 8;
 export const MAX_QUESTIONS = 10;
 
-export function dayFromDate(date = new Date()) {
+export function dayFromDate(date: Date = new Date()): number {
   const midnight = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
   return Math.floor((midnight - EPOCH_UTC) / DAY_MS);
 }
 
-export function todayDay() {
+export function todayDay(): number {
   return dayFromDate(new Date());
 }
 
-export function dateFromDay(day) {
+export function dateFromDay(day: number): Date {
   return new Date(EPOCH_UTC + day * DAY_MS);
 }
 
-export function isoDate(date) {
+export function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function isoDateForDay(day) {
+export function isoDateForDay(day: number): string {
   return isoDate(dateFromDay(day));
 }
 
-export function parseIsoDate(input) {
+export function parseIsoDate(input: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(input));
   if (!match) return null;
   const year = Number(match[1]);
@@ -43,14 +43,14 @@ export function parseIsoDate(input) {
   return date;
 }
 
-export function dayFromIso(input) {
+export function dayFromIso(input: string): number | null {
   const date = parseIsoDate(input);
   if (!date) return null;
   return Math.floor((date.getTime() - EPOCH_UTC) / DAY_MS);
 }
 
-export function formatDate(date, { weekday = true } = {}) {
-  const options = {
+export function formatDate(date: Date, { weekday = true }: { weekday?: boolean } = {}): string {
+  const options: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -60,10 +60,10 @@ export function formatDate(date, { weekday = true } = {}) {
   return new Intl.DateTimeFormat('en-GB', options).format(date).replace(',', '');
 }
 
-export function formatDayDate(day, options) {
+export function formatDayDate(day: number, options?: { weekday?: boolean }): string {
   return formatDate(dateFromDay(day), options);
 }
 
-export function formatDayDateShort(day) {
+export function formatDayDateShort(day: number): string {
   return formatDayDate(day, { weekday: false });
 }
